@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gym App</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+body { font-family: Arial; background:#000; color:#fff; margin:0; padding:20px; max-width:500px; margin:auto; }
+button { width:100%; margin:8px 0; padding:15px; background:#00ff66; border:none; border-radius:10px; font-weight:bold; cursor:pointer; }
+.card { background:#111; padding:15px; border-radius:12px; margin-top:15px; }
+.hidden { display:none; }
+.grid { display:grid; grid-template-columns:repeat(7,1fr); gap:5px; }
+.day { padding:10px; background:#222; border-radius:8px; text-align:center; cursor:pointer; }
+.checked { background:#00ff66; color:black; }
+input { width:100%; padding:10px; margin:5px 0; border-radius:8px; border:none; background:#222; color:white; }
+li { margin:5px 0; padding:8px; background:#222; border-radius:8px; cursor:pointer; }
+.modal { position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); display:flex; justify-content:center; align-items:center; }
+.modal.hidden { display:none; }
+.modal-content { background:#111; padding:20px; border-radius:12px; width:90%; }
+</style>
+</head>
+<body>
+
+<div id="home">
+<h1>💪 Gym App</h1>
+<button onclick="openPage('ranked')">🏆 Ranked</button>
+<button onclick="openPage('calendar')">📅 Calendar</button>
+<button onclick="openPage('log')">📝 Log</button>
+</div>
+
+<div id="ranked" class="hidden card">
+<button onclick="goHome()">⬅ Back</button>
+<h2 id="exerciseTitle">Select exercise</h2>
+<select id="exerciseSelect" onchange="updateExerciseView()"></select>
+<p id="pr"></p>
+<canvas id="chart"></canvas>
+</div>
+
+<div id="calendar" class="hidden card">
+<button onclick="goHome()">⬅ Back</button>
+<h2 id="monthTitle"></h2>
+<button onclick="changeMonth(-1)">⬅</button>
+<button onclick="changeMonth(1)">➡</button>
+<div class="grid" id="days"></div>
+</div>
+
+<div id="log" class="hidden card">
+<button onclick="goHome()">⬅ Back</button>
+<h2>Workout Log</h2>
+<input id="exercise" placeholder="Exercise">
+<input id="weight" placeholder="Weight">
+<input id="reps" placeholder="Reps">
+<button onclick="addLog()">Add</button>
+<ul id="logList"></ul>
+</div>
+
+<div id="editModal" class="modal hidden">
+  <div class="modal-content">
+    <h3>Edit Weight</h3>
+    <input id="editWeight">
+    <button onclick="saveEdit()">Save</button>
+    <button onclick="closeModal()">Cancel</button>
+  </div>
+</div>
+
+<script>
+let logs = JSON.parse(localStorage.getItem('logs')) || [];
+let calendar = JSON.parse(localStorage.getItem('calendar')) || {};
+let currentMonth = new Date().getMonth();
+let currentYear = new Date().getFullYear();
+let editIndex = null;
+let chart;
+
+function openPage(page){
+  document.getElementById('home').classList.add('hidden');
+  document.getElementById(page).classList.remove('hidden');
+  if(page==='ranked') initExercises();
+}
+
+function goHome(){
+  document.getElementById('home').classList.remove('hidden');
+  ['ranked','calendar','log'].forEach(p=>document.getElementById(p).classList.add('hidden'));
+}
+
+function addLog(){
+  let ex = exercise.value.trim();
+  let w = Number(weight.value);
+  let r = reps.value;
+  if(!ex||!w||!r)return;
+
+  logs.push({exercise:ex,weight:w,reps:r});
+  localStorage.setItem('logs',JSON.stringify(logs));
+
+  renderLogs();
+  exercise.value=''; weight.value=''; reps.value='';
+}
+
+function renderLogs(){
+  let list = document.getElementById('logList');
+  list.innerHTML='';
+  logs.forEach((l,i)=>{
+    let li = document.createElement('li');
+    li.innerText = `${l.exercise} - ${l.weight}kg x ${l.reps}`;
+    li.onclick = ()=>openEdit(i);
+    list.appendChild(li);
+  });
+}
+
+function openEdit(i){
+  editIndex = i;
+  document.getElementById('editWeight').value = logs[i].weight;
+  document.getElementById('editModal').classList.remove('hidden');
+}
+
+function saveEdit(){
+  let newW = Number(document.getElementById('editWeight').value);
+  if(!newW) return;
+
+  let log = logs[editIndex];
+  let prev = logs.slice(0,editIndex).reverse().find(l=>l.exercise===log.exercise);
+
+  if(prev){
+    let diff = newW - prev.weight;
+    let percent = ((diff/prev.weight)*100).toFixed(1);
+    log.progress = `(+${diff}kg / ${percent}%)`;
+  }
+
+  log.weight = newW;
+  localStorage.setItem('logs',JSON.stringify(logs));
+
+  renderLogs();
+  initExercises();
+  closeModal();
+}
+
+function closeModal(){
+  document.getElementById('editModal').classList.add('hidden');
+}
+
+function initExercises(){
+  let select = document.getElementById('exerciseSelect');
+  let unique = [...new Set(logs.map(l=>l.exercise))];
+  select.innerHTML='';
+
+  unique.forEach(ex=>{
+    let opt = document.createElement('option');
+    opt.value = ex;
+    opt.innerText = ex;
+    select.appendChild(opt);
+  });
+
+  if(unique.length>0){
+    updateExerciseView();
+  }
+}
+
+function updateExerciseView(){
+  let ex = document.getElementById('exerciseSelect').value;
+  let data = logs.filter(l=>l.exercise===ex);
+
+  document.getElementById('exerciseTitle').innerText = ex;
+
+  let weights = data.map(l=>l.weight);
+  let max = Math.max(...weights,0);
+  document.getElementById('pr').innerText = 'PR: '+max+' kg';
+
+  if(chart) chart.destroy();
+  chart = new Chart(document.getElementById('chart'),{
+    type:'line',
+    data:{ labels:weights.map((_,i)=>i+1), datasets:[{ data:weights }] },
+    options:{ plugins:{legend:{display:false}} }
+  });
+}
+
+function renderCalendar(){
+  let key = currentYear+'-'+currentMonth;
+  let data = calendar[key] || {};
+  let daysDiv = document.getElementById('days');
+  daysDiv.innerHTML='';
+  let daysInMonth = new Date(currentYear,currentMonth+1,0).getDate();
+  document.getElementById('monthTitle').innerText = new Date(currentYear,currentMonth).toLocaleString('en-US',{month:'long',year:'numeric'});
+  for(let i=1;i<=daysInMonth;i++){
+    let d=document.createElement('div');
+    d.className='day '+(data[i]?'checked':'');
+    d.innerText=i;
+    d.onclick=()=>{
+      data[i]=!data[i];
+      calendar[key]=data;
+      localStorage.setItem('calendar',JSON.stringify(calendar));
+      renderCalendar();
+    };
+    daysDiv.appendChild(d);
+  }
+}
+
+function changeMonth(dir){
+  currentMonth+=dir;
+  if(currentMonth<0){currentMonth=11; currentYear--;}
+  if(currentMonth>11){currentMonth=0; currentYear++;}
+  renderCalendar();
+}
+
+renderLogs(); renderCalendar();
+</script>
+
+</body>
+</html>
